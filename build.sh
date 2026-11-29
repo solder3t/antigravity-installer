@@ -11,11 +11,11 @@ NC='\033[0m' # No Color
 
 OUTDIR="${OUTDIR:-$HOME/rpkg}"
 
-FALLBACK_VERSION_IDE="2.8.0"
-FALLBACK_VERSION_AGENT="2.34.0"
+FALLBACK_VERSION_IDE="2.9.0"
+FALLBACK_VERSION_AGENT="2.36.0"
 
-FALLBACK_URL_IDE_X64="https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.8.0-6733682917113856/linux-x64/Antigravity%20IDE.tar.gz"
-FALLBACK_URL_AGENT_X64="https://storage.googleapis.com/antigravity-public/antigravity-hub/2.34.0-5887025308631040/linux-x64/Antigravity.tar.gz"
+FALLBACK_URL_IDE_X64="https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.9.0-4671306730438656/linux-x64/Antigravity%20IDE.tar.gz"
+FALLBACK_URL_AGENT_X64="https://storage.googleapis.com/antigravity-public/antigravity-hub/2.36.0-5596661662220288/linux-x64/Antigravity.tar.gz"
 
 RESOLVED_VERSION_IDE=""
 RESOLVED_URL_IDE_X64=""
