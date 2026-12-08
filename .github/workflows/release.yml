@@ -3,6 +3,30 @@ name: Release Packages
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish packages to the GitHub Releases tab"
+        type: boolean
+        default: true
+        required: false
+      tag_name:
+        description: "Release tag (optional; defaults to v<IDE_VERSION>-agent-<AGENT_VERSION> when empty)"
+        type: string
+        required: false
+      draft:
+        description: "Save as a draft release"
+        type: boolean
+        default: false
+        required: false
+      prerelease:
+        description: "Mark release as a prerelease"
+        type: boolean
+        default: false
+        required: false
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -14,36 +38,101 @@ jobs:
       - name: Install Packaging Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y dpkg-dev fakeroot rpm rpmdevtools curl jq python3
-          # Download and install spectool locally since it might not be in standard ubuntu repos easily or we can just download the script
-          sudo curl -L -o /usr/local/bin/spectool https://raw.githubusercontent.com/ignatenkobrain/spectool/master/spectool.in || true
-          # Actually, ubuntu has rpmdevtools which includes spectool. Let's just install rpmdevtools.
-          sudo chmod +x /usr/local/bin/spectool || true
+          sudo apt-get install -y dpkg-dev fakeroot curl python3
 
-      - name: Build DEB and RPM Packages
+      - name: Build RPM, DEB, and Arch Packages
+        id: build
+        env:
+          OUTDIR: ${{ runner.temp }}/rpkg
+          INPUT_TAG_NAME: ${{ inputs.tag_name }}
         run: |
-          mkdir -p ~/rpkg
-          export OUTDIR=~/rpkg
-          # rpkg is used in build.sh but we can modify build.sh or install rpkg or rpm-build
-          # rpkg is fedora specific, but rpm-build is standard. Wait, build.sh uses `rpkg local --outdir "$OUTDIR" --spec "$spec_file"`.
-          # rpkg is not natively in Ubuntu. Let's install rpkg via pip or use a fedora container.
-          # A better approach is to use a Fedora container for RPMs or we can just run a docker container.
-          
-          # Let's use docker to build RPMs natively on fedora.
-          docker run --rm -v ${{ github.workspace }}:/workspace -v ~/rpkg:/rpkg -w /workspace fedora:latest /bin/bash -c "
-            dnf install -y rpm-build rpmdevtools rpkg curl python3
-            export OUTDIR=/rpkg
-            ./build.sh rpm
-          "
-          
-          # Build DEBs on Ubuntu natively
-          export OUTDIR=~/rpkg
+          mkdir -p "$OUTDIR"
+
+          # Build RPMs natively inside a Fedora container where rpkg and spectool are available
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -v "$OUTDIR:/rpkg" \
+            -w /workspace \
+            fedora:latest /bin/bash -euo pipefail -c '
+              dnf install -y rpm-build rpmdevtools rpkg curl python3 tar gzip findutils git
+              git config --global --add safe.directory /workspace
+              export OUTDIR=/rpkg
+              ./build.sh rpm
+            '
+
+          # Build DEBs natively on Ubuntu
           ./build.sh deb
 
-      - name: Upload Release Assets
+          # Build Arch Linux packages inside an Arch container as a non-root user
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -v "$OUTDIR:/rpkg" \
+            -w /workspace \
+            archlinux:latest /bin/bash -euo pipefail -c '
+              pacman-key --init
+              pacman-key --populate archlinux
+              pacman -Syu --noconfirm --needed base-devel curl python3 tar gzip zstd
+              useradd -m builder
+              mkdir -p /tmp/arch-out
+              chown builder:builder /tmp/arch-out
+              su -s /bin/bash builder -c "cd /workspace && OUTDIR=/tmp/arch-out ./build.sh arch"
+              cp -v /tmp/arch-out/*.pkg.tar.zst /rpkg/
+            '
+
+          echo "Generated packages:"
+          find "$OUTDIR" -type f \( -name "*.deb" -o -name "*.rpm" -o -name "*.pkg.tar.zst" \) -print
+
+          # Resolve release tag for manual workflow_dispatch publishing
+          if [[ -n "$INPUT_TAG_NAME" ]]; then
+            release_tag="$INPUT_TAG_NAME"
+          else
+            ide_ver=""
+            agent_ver=""
+            for f in "$OUTDIR"/antigravity-ide_*_amd64.deb; do
+              ide_ver=$(basename "$f" | sed -E 's/^antigravity-ide_([^-]+)-.*/\1/')
+              break
+            done
+            for f in "$OUTDIR"/antigravity-agent_*_amd64.deb; do
+              agent_ver=$(basename "$f" | sed -E 's/^antigravity-agent_([^-]+)-.*/\1/')
+              break
+            done
+            if [[ "$ide_ver" == "$agent_ver" ]]; then
+              release_tag="v${ide_ver}"
+            else
+              release_tag="v${ide_ver}-agent-${agent_ver}"
+            fi
+          fi
+          echo "release_tag=${release_tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Workflow Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: antigravity-packages
+          path: |
+            ${{ runner.temp }}/rpkg/*.deb
+            ${{ runner.temp }}/rpkg/**/*.x86_64.rpm
+            ${{ runner.temp }}/rpkg/*.pkg.tar.zst
+
+      - name: Upload Assets to Published Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'release'
         with:
           files: |
-            ~/rpkg/*.deb
-            ~/rpkg/*/*.rpm
+            ${{ runner.temp }}/rpkg/*.deb
+            ${{ runner.temp }}/rpkg/**/*.x86_64.rpm
+            ${{ runner.temp }}/rpkg/*.pkg.tar.zst
+          fail_on_unmatched_files: true
+
+      - name: Publish to Releases Tab
+        uses: softprops/action-gh-release@v2
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+        with:
+          tag_name: ${{ steps.build.outputs.release_tag }}
+          draft: ${{ inputs.draft }}
+          prerelease: ${{ inputs.prerelease }}
+          generate_release_notes: true
+          files: |
+            ${{ runner.temp }}/rpkg/*.deb
+            ${{ runner.temp }}/rpkg/**/*.x86_64.rpm
+            ${{ runner.temp }}/rpkg/*.pkg.tar.zst
+          fail_on_unmatched_files: true
