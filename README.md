@@ -43,6 +43,9 @@ Or you can use command-line flags to automate the installation:
 # Install both the IDE and the Agent sequentially
 ./install.sh --mode both
 
+# Install both the IDE and the Agent using native distro packages (.deb/.rpm/.pkg.tar.zst)
+./install.sh --mode both --native
+
 # Install to user-space (no root required)
 ./install.sh --mode both --user
 
@@ -55,6 +58,8 @@ Or you can use command-line flags to automate the installation:
 | Flag | Description |
 | :--- | :--- |
 | `--mode <ide\|agent\|both>` | Choose target application variant. |
+| `--native` | Install native distro package (`.deb`, `.rpm`, or `.pkg.tar.zst`) from GitHub Releases (`x86_64`, system scope). |
+| `--tarball` | Install directly from the upstream tarball (default). |
 | `--user` | Install to user space (`~/.local`) without requiring root privileges. |
 | `--url <url>` | Override the default download URL with a custom tarball link. |
 | `--offline` | Skip the version feed check and use the bundled fallback version. |
