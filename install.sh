@@ -7,7 +7,9 @@
 #   ./install.sh [options]
 #
 # Options:
-#   --mode <ide|agent> Choose target application variant.
+#   --mode <ide|agent|both> Choose target application variant.
+#   --native           Install native distro package (.deb, .rpm, or .pkg.tar.zst) from GitHub Releases.
+#   --tarball          Install directly from upstream tarball (default).
 #   --user             Install to user space (~/.local) without requiring root privileges.
 #   --url <url>        Override the default download URL.
 #   --offline          Skip the version feed check and use the bundled fallback version.
@@ -28,9 +30,11 @@ NC='\033[0m' # No Color
 
 # Default values
 INSTALL_SCOPE="system"
+INSTALL_METHOD=""
 APP_MODE="" # Starts empty to force interaction if not provided
 CHECK_UPDATE=false
 FORCE_REINSTALL=false
+RELEASES_API_URL="https://api.github.com/repos/solder3t/antigravity-installer/releases/latest"
 
 VERSION_IDE="2.10.0"
 VERSION_AGENT="2.39.0"
@@ -70,6 +74,8 @@ Usage: $(basename "$0") [options]
 
 Options:
   --mode <ide|agent|both> Choose target application variant.
+  --native           Install native distro package (.deb, .rpm, or .pkg.tar.zst) from GitHub Releases.
+  --tarball          Install directly from upstream tarball (default).
   --user             Install to user space (~/.local) without requiring root privileges.
   --url <url>        Override the default download URL.
   --offline          Skip the version feed check and use the bundled fallback version.
@@ -94,6 +100,16 @@ while [[ $# -gt 0 ]]; do
                 echo -e "${RED}Error: --mode requires a value: 'ide', 'agent', or 'both'.${NC}" >&2
                 exit 1
             fi
+            ;;
+        --native)
+            INSTALL_METHOD="native"
+            FORWARD_ARGS+=("--native")
+            shift
+            ;;
+        --tarball)
+            INSTALL_METHOD="tarball"
+            FORWARD_ARGS+=("--tarball")
+            shift
             ;;
         --user)
             INSTALL_SCOPE="user"
@@ -149,6 +165,232 @@ done
 
 echo -e "${BLUE}${BOLD}=== Antigravity 2.0 Installer ===${NC}"
 
+# Detect native Linux package manager for --native installs
+PKG_MANAGER=""
+PKG_FORMAT=""
+PKG_DESC=""
+
+detect_native_pkg_manager() {
+    PKG_MANAGER=""
+    PKG_FORMAT=""
+    PKG_DESC=""
+
+    if command -v pacman &>/dev/null; then
+        PKG_MANAGER="pacman"
+        PKG_FORMAT="arch"
+        PKG_DESC="Arch Linux (.pkg.tar.zst via pacman)"
+    elif command -v dnf &>/dev/null; then
+        PKG_MANAGER="dnf"
+        PKG_FORMAT="rpm"
+        PKG_DESC="Fedora/RPM (.rpm via dnf)"
+    elif command -v apt-get &>/dev/null && command -v dpkg &>/dev/null; then
+        PKG_MANAGER="apt"
+        PKG_FORMAT="deb"
+        PKG_DESC="Debian/Ubuntu (.deb via apt-get)"
+    elif command -v rpm &>/dev/null; then
+        PKG_MANAGER="rpm"
+        PKG_FORMAT="rpm"
+        PKG_DESC="RPM (.rpm via rpm)"
+    elif command -v dpkg &>/dev/null; then
+        PKG_MANAGER="dpkg"
+        PKG_FORMAT="deb"
+        PKG_DESC="Debian (.deb via dpkg)"
+    fi
+}
+
+is_path_owned_by_pkg() {
+    local target_path="$1"
+    case "$PKG_MANAGER" in
+        pacman) pacman -Qo "$target_path" &>/dev/null ;;
+        dnf|rpm) rpm -qf "$target_path" &>/dev/null ;;
+        apt|dpkg) dpkg -S "$target_path" &>/dev/null ;;
+        *) return 1 ;;
+    esac
+}
+
+get_installed_native_pkg_version() {
+    local pkg_name="$1"
+    case "$PKG_MANAGER" in
+        pacman)
+            pacman -Q "$pkg_name" 2>/dev/null | awk '{print $2}' | sed 's/-[^-]*$//' || true
+            ;;
+        dnf|rpm)
+            rpm -q --qf '%{VERSION}' "$pkg_name" 2>/dev/null || true
+            ;;
+        apt|dpkg)
+            dpkg-query -W -f='${Version}' "$pkg_name" 2>/dev/null | sed 's/-[^-]*$//' || true
+            ;;
+    esac
+}
+
+install_native_package() {
+    local pkg_name app_name_pretty binary_name target_app_dir icon_name
+    if [[ "$APP_MODE" == "ide" ]]; then
+        pkg_name="antigravity-ide"
+        app_name_pretty="Antigravity 2.0 IDE"
+        binary_name="antigravity-ide"
+        target_app_dir="/opt/antigravity-ide-Linux"
+        icon_name="antigravity-ide"
+    else
+        pkg_name="antigravity-agent"
+        app_name_pretty="Antigravity 2.0 Agent"
+        binary_name="antigravity"
+        target_app_dir="/opt/antigravity-Linux"
+        icon_name="antigravity"
+    fi
+
+    for util in curl python3; do
+        if ! command -v "$util" &>/dev/null; then
+            echo -e "${RED}Error: Required command '$util' is missing for --native installation.${NC}" >&2
+            exit 1
+        fi
+    done
+
+    echo -e "\n${BLUE}Selected variant: ${BOLD}${app_name_pretty}${NC}"
+    echo -e "${BLUE}Install method: ${BOLD}Native package (${PKG_DESC})${NC}"
+    echo -e "${YELLOW}Checking latest GitHub Release assets...${NC}"
+
+    local release_json
+    release_json=$(curl -fsSL --max-time 10 -H "Accept: application/vnd.github+json" "$RELEASES_API_URL" 2>/dev/null) || {
+        echo -e "${RED}Error: Failed to fetch latest release from GitHub API.${NC}" >&2
+        exit 1
+    }
+
+    local parsed asset_name asset_url asset_version release_tag
+    parsed=$(echo "$release_json" | python3 -c "
+import sys, json, re
+pkg_name = sys.argv[1]
+pkg_format = sys.argv[2]
+data = json.load(sys.stdin)
+tag = data.get('tag_name', '')
+patterns = {
+    'deb': re.compile(rf'^{re.escape(pkg_name)}_([^-]+)-[^/]*_amd64\.deb$'),
+    'rpm': re.compile(rf'^{re.escape(pkg_name)}-([^-]+)-[^/]*\.x86_64\.rpm$'),
+    'arch': re.compile(rf'^{re.escape(pkg_name)}-([^-]+)-[^/]*-x86_64\.pkg\.tar\.zst$'),
+}
+pat = patterns[pkg_format]
+for asset in data.get('assets', []):
+    name = asset.get('name', '')
+    m = pat.match(name)
+    if m:
+        print(name)
+        print(asset.get('browser_download_url', ''))
+        print(m.group(1))
+        print(tag)
+        sys.exit(0)
+" "$pkg_name" "$PKG_FORMAT" 2>/dev/null || true)
+
+    asset_name=$(echo "$parsed" | sed -n '1p')
+    asset_url=$(echo "$parsed" | sed -n '2p')
+    asset_version=$(echo "$parsed" | sed -n '3p')
+    release_tag=$(echo "$parsed" | sed -n '4p')
+
+    if [[ -z "$asset_name" || -z "$asset_url" || -z "$asset_version" ]]; then
+        echo -e "${RED}Error: No ${PKG_FORMAT} package asset found for '${pkg_name}' in the latest GitHub Release.${NC}" >&2
+        echo -e "${YELLOW}Tip: Omit --native to install directly from the upstream tarball.${NC}" >&2
+        exit 1
+    fi
+
+    echo -e "${GREEN}✓ Found ${asset_name} (v${asset_version}, release ${release_tag})${NC}"
+
+    local installed_ver
+    installed_ver=$(get_installed_native_pkg_version "$pkg_name")
+
+    if [[ "$CHECK_UPDATE" == "true" ]]; then
+        if [[ -z "$installed_ver" ]]; then
+            echo -e "${YELLOW}${pkg_name} native package is not currently installed.${NC}"
+            exit 0
+        elif [[ "$installed_ver" == "$asset_version" ]]; then
+            echo -e "${GREEN}${app_name_pretty} native package is up to date (v${installed_ver}).${NC}"
+            exit 0
+        else
+            echo -e "${BLUE}An update is available for ${app_name_pretty} (${pkg_name})!${NC}"
+            echo -e "Installed version: ${YELLOW}v${installed_ver}${NC}"
+            echo -e "Latest release:    ${GREEN}v${asset_version}${NC}"
+            exit 0
+        fi
+    fi
+
+    if [[ -n "$installed_ver" ]]; then
+        if [[ "$installed_ver" == "$asset_version" ]]; then
+            if [[ "$FORCE_REINSTALL" == "true" ]]; then
+                echo -e "${YELLOW}Notice: ${pkg_name} v${installed_ver} is already installed. Reinstalling (force)...${NC}"
+            else
+                echo -e "${GREEN}${app_name_pretty} native package is already up to date (v${installed_ver}).${NC}"
+                echo -e "Use --force to reinstall."
+                exit 0
+            fi
+        else
+            echo -e "${GREEN}Upgrade Notice: Upgrading ${pkg_name} from v${installed_ver} to v${asset_version}...${NC}"
+        fi
+    elif [[ -d "$target_app_dir" || -f "/usr/local/bin/$binary_name" ]]; then
+        echo -e "${YELLOW}Warning: Detected an unmanaged tarball installation at ${target_app_dir}.${NC}"
+        if [[ "$DRY_RUN" == "false" ]]; then
+            if [[ "$AUTO_CONFIRM" == "false" && -t 0 ]]; then
+                echo -ne "Remove unmanaged tarball files before installing the native package? [Y/n]: "
+                read -r confirm_cleanup
+                confirm_cleanup=$(echo "${confirm_cleanup:-y}" | tr '[:upper:]' '[:lower:]')
+                if [[ "$confirm_cleanup" != "y" && "$confirm_cleanup" != "yes" ]]; then
+                    echo -e "${RED}Aborted to avoid filesystem conflicts with ${PKG_MANAGER}.${NC}" >&2
+                    exit 1
+                fi
+            fi
+            echo -e "${YELLOW}Cleaning up unmanaged tarball installation...${NC}"
+            sudo rm -rf "$target_app_dir" "/usr/local/bin/$binary_name" "/usr/share/applications/${binary_name}.desktop"
+            if [[ -f "/usr/share/pixmaps/${icon_name}.png" ]] && ! is_path_owned_by_pkg "/usr/share/pixmaps/${icon_name}.png"; then
+                sudo rm -f "/usr/share/pixmaps/${icon_name}.png"
+            fi
+        fi
+    fi
+
+    TEMP_DIR=$(mktemp -d -t antigravity-pkg-XXXXXX)
+    trap 'rm -rf "${TEMP_DIR:-}"' EXIT INT TERM
+
+    local pkg_file="$TEMP_DIR/$asset_name"
+    echo -e "${YELLOW}Downloading ${asset_name}...${NC}"
+    curl -# -fL -o "$pkg_file" "$asset_url"
+    echo -e "${GREEN}✓ Downloaded successfully.${NC}"
+
+    if [[ "$DRY_RUN" == "true" ]]; then
+        echo -e "${BLUE}[DRY RUN] Would install ${pkg_file} via ${PKG_MANAGER}.${NC}"
+        echo -e "${GREEN}✓ Dry-run completed successfully.${NC}"
+        exit 0
+    fi
+
+    echo -e "${YELLOW}Installing ${pkg_name} via ${PKG_MANAGER}...${NC}"
+    case "$PKG_MANAGER" in
+        pacman)
+            sudo pacman -U --noconfirm "$pkg_file"
+            ;;
+        dnf)
+            if [[ "$FORCE_REINSTALL" == "true" && -n "$installed_ver" ]]; then
+                sudo dnf reinstall -y "$pkg_file"
+            else
+                sudo dnf install -y "$pkg_file"
+            fi
+            ;;
+        rpm)
+            sudo rpm -Uvh --replacepkgs "$pkg_file"
+            ;;
+        apt)
+            if [[ "$FORCE_REINSTALL" == "true" && -n "$installed_ver" ]]; then
+                sudo apt-get install -y --reinstall "$pkg_file"
+            else
+                sudo apt-get install -y "$pkg_file"
+            fi
+            ;;
+        dpkg)
+            sudo dpkg -i "$pkg_file"
+            ;;
+    esac
+
+    echo -e "${GREEN}${BOLD}✓ ${app_name_pretty} (${pkg_name} v${asset_version}) installed successfully!${NC}"
+    echo -e "You can launch the application via:"
+    echo -e "  * Terminal command: ${BOLD}${binary_name}${NC}"
+    echo -e "  * Application menu entry: ${BOLD}${app_name_pretty}${NC}"
+    exit 0
+}
+
 # --- INTERACTIVE MENU ---
 if [[ -z "$APP_MODE" ]]; then
     if [[ ! -t 0 ]]; then
@@ -180,6 +422,61 @@ if [[ -z "$APP_MODE" ]]; then
     esac
 fi
 
+if [[ -z "$INSTALL_METHOD" ]]; then
+    if [[ -t 0 && "$AUTO_CONFIRM" == "false" && "$INSTALL_SCOPE" == "system" && -z "$DOWNLOAD_URL" && "$OFFLINE" == "false" && "$(uname -m)" == "x86_64" ]]; then
+        detect_native_pkg_manager
+        if [[ -n "$PKG_FORMAT" ]]; then
+            echo -e "\n${BOLD}Select installation method:${NC}"
+            echo -e "  ${GREEN}1)${NC} Direct tarball (latest upstream version, default)"
+            echo -e "  ${GREEN}2)${NC} Native package (${PKG_DESC} from GitHub Releases)"
+            echo -ne "\nEnter an option [1-2] (default: 1): "
+
+            read -r METHOD_OPTION
+            case "${METHOD_OPTION:-1}" in
+                1)
+                    INSTALL_METHOD="tarball"
+                    ;;
+                2)
+                    INSTALL_METHOD="native"
+                    ;;
+                *)
+                    echo -e "${RED}Invalid option. Canceling installation.${NC}" >&2
+                    exit 1
+                    ;;
+            esac
+            FORWARD_ARGS+=("--${INSTALL_METHOD}")
+        else
+            INSTALL_METHOD="tarball"
+        fi
+    else
+        INSTALL_METHOD="tarball"
+    fi
+fi
+
+if [[ "$INSTALL_METHOD" == "native" ]]; then
+    if [[ "$INSTALL_SCOPE" == "user" ]]; then
+        echo -e "${RED}Error: --native cannot be used with --user (native distro packages install system-wide).${NC}" >&2
+        exit 1
+    fi
+    if [[ -n "$DOWNLOAD_URL" ]]; then
+        echo -e "${RED}Error: --native cannot be combined with --url.${NC}" >&2
+        exit 1
+    fi
+    if [[ "$OFFLINE" == "true" ]]; then
+        echo -e "${RED}Error: --native requires downloading packages from GitHub Releases and cannot be used with --offline.${NC}" >&2
+        exit 1
+    fi
+    if [[ "$(uname -m)" != "x86_64" ]]; then
+        echo -e "${RED}Error: Native packages are currently x86_64 only (detected: $(uname -m)). Omit --native to use the tarball installer.${NC}" >&2
+        exit 1
+    fi
+    detect_native_pkg_manager
+    if [[ -z "$PKG_FORMAT" ]]; then
+        echo -e "${RED}Error: No supported native package manager found (pacman, dnf/rpm, or apt-get/dpkg).${NC}" >&2
+        exit 1
+    fi
+fi
+
 if [[ "$APP_MODE" == "both" && -n "$DOWNLOAD_URL" ]]; then
     echo -e "${RED}Error: Cannot specify a custom --url when installing both variants, as they require distinct packages.${NC}" >&2
     exit 1
@@ -208,6 +505,10 @@ ARCH=$(uname -m)
 if [[ "$ARCH" != "x86_64" && "$ARCH" != "aarch64" ]]; then
     echo -e "${RED}Error: Antigravity Linux build is strictly x86_64 or aarch64. Detected: ${ARCH}${NC}" >&2
     exit 1
+fi
+
+if [[ "$INSTALL_METHOD" == "native" ]]; then
+    install_native_package
 fi
 
 # ── Version Auto-Detection ──────────────────────────────────────────────────
