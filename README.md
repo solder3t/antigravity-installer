@@ -85,7 +85,7 @@ You can also pass flags directly:
 
 ## Package Building
 
-If you prefer to distribute static, offline packages instead of using the bash installer, you can use the bundled `build.sh` script to generate native `.deb` and `.rpm` packages for both the IDE and the Agent.
+If you prefer to distribute static, offline packages instead of using the bash installer, you can use the bundled `build.sh` script to generate native `.deb`, `.rpm`, and Arch Linux (`.pkg.tar.zst`) packages for both the IDE and the Agent.
 
 ```bash
 # Build DEB packages (requires dpkg-deb)
@@ -94,11 +94,21 @@ If you prefer to distribute static, offline packages instead of using the bash i
 # Build RPM packages (requires spectool and rpkg)
 ./build.sh rpm
 
-# Build both DEB and RPM packages
+# Build Arch Linux packages (requires makepkg, run as non-root)
+./build.sh arch
+
+# Build DEB, RPM, and Arch packages
 ./build.sh all
 ```
 
 The script will dynamically fetch the latest release versions from Google, download the binaries, and inject them into standard Linux packages outputted to `~/rpkg` (or the directory specified by the `OUTDIR` environment variable).
+
+### Pre-built Packages & Automated Releases
+
+Pre-built `.deb`, `.rpm`, and `.pkg.tar.zst` packages can be downloaded from the [Releases](https://github.com/solder3t/antigravity-installer/releases) tab or generated via the **Release Packages** GitHub Actions workflow (`.github/workflows/release.yml`):
+
+- **Automatic**: Publishing a GitHub Release automatically builds `.deb`, `.rpm`, and `.pkg.tar.zst` packages and attaches them as release assets.
+- **Manual (`workflow_dispatch`)**: Trigger **Actions → Release Packages → Run workflow** to build all three package formats as workflow artifacts, with options to publish directly to the **Releases** tab (`publish_release`), specify a `tag_name` (defaults to the resolved package versions), or mark the release as `draft` or `prerelease`.
 
 ## Troubleshooting
 
