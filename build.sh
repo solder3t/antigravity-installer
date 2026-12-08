@@ -23,22 +23,37 @@ RESOLVED_URL_IDE_X64=""
 RESOLVED_VERSION_AGENT=""
 RESOLVED_URL_AGENT_X64=""
 
-# ── Version Auto-Detection ──────────────────────────────────────────────────
-resolve_latest_version() {
-    local feed_url="https://storage.googleapis.com/antigravity-public/latest.json"
-    echo -e "${YELLOW}Checking for the latest stable releases...${NC}"
-
+fetch_release_fields() {
+    local feed_url="$1"
     local json
     json=$(curl -fsSL --max-time 5 "$feed_url" 2>/dev/null) || true
-
     if [[ -n "$json" ]] && command -v python3 &>/dev/null; then
-        # IDE
-        RESOLVED_VERSION_IDE=$(echo "$json" | python3 -c "import sys, json; data=json.load(sys.stdin); print(data.get('ide', {}).get('version', ''))" 2>/dev/null || true)
-        RESOLVED_URL_IDE_X64=$(echo "$json" | python3 -c "import sys, json; data=json.load(sys.stdin); print(data.get('ide', {}).get('url_x64', ''))" 2>/dev/null || true)
+        echo "$json" | python3 -c "import sys, json; data=json.load(sys.stdin); item=data[0] if isinstance(data, list) and data else {}; print(item.get('version', '')); print(item.get('execution_id', ''))" 2>/dev/null || true
+    fi
+}
 
-        # Agent
-        RESOLVED_VERSION_AGENT=$(echo "$json" | python3 -c "import sys, json; data=json.load(sys.stdin); print(data.get('agent', {}).get('version', ''))" 2>/dev/null || true)
-        RESOLVED_URL_AGENT_X64=$(echo "$json" | python3 -c "import sys, json; data=json.load(sys.stdin); print(data.get('agent', {}).get('url_x64', ''))" 2>/dev/null || true)
+# ── Version Auto-Detection ──────────────────────────────────────────────────
+resolve_latest_version() {
+    local ide_feed_url="https://antigravity-ide-auto-updater-974169037036.us-central1.run.app/releases"
+    local agent_feed_url="https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/releases"
+    echo -e "${YELLOW}Checking for the latest stable releases...${NC}"
+
+    local ide_parsed ide_ver ide_exec
+    ide_parsed=$(fetch_release_fields "$ide_feed_url")
+    ide_ver=$(echo "$ide_parsed" | sed -n '1p')
+    ide_exec=$(echo "$ide_parsed" | sed -n '2p')
+    if [[ -n "$ide_ver" && -n "$ide_exec" ]]; then
+        RESOLVED_VERSION_IDE="$ide_ver"
+        RESOLVED_URL_IDE_X64="https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/${ide_ver}-${ide_exec}/linux-x64/Antigravity%20IDE.tar.gz"
+    fi
+
+    local agent_parsed agent_ver agent_exec
+    agent_parsed=$(fetch_release_fields "$agent_feed_url")
+    agent_ver=$(echo "$agent_parsed" | sed -n '1p')
+    agent_exec=$(echo "$agent_parsed" | sed -n '2p')
+    if [[ -n "$agent_ver" && -n "$agent_exec" ]]; then
+        RESOLVED_VERSION_AGENT="$agent_ver"
+        RESOLVED_URL_AGENT_X64="https://storage.googleapis.com/antigravity-public/antigravity-hub/${agent_ver}-${agent_exec}/linux-x64/Antigravity.tar.gz"
     fi
 
     # Fallbacks for IDE

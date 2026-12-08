@@ -214,7 +214,12 @@ fi
 # Fetches the latest stable releases from the public update feed.
 # Falls back to bundled hardcoded versions if the feed is unreachable or parsing fails.
 resolve_latest_version() {
-    local feed_url="https://storage.googleapis.com/antigravity-public/latest.json"
+    local feed_url
+    if [[ "$APP_MODE" == "ide" ]]; then
+        feed_url="https://antigravity-ide-auto-updater-974169037036.us-central1.run.app/releases"
+    else
+        feed_url="https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/releases"
+    fi
 
     echo -e "${YELLOW}Checking for the latest stable release...${NC}"
 
@@ -230,21 +235,21 @@ resolve_latest_version() {
     # Attempt to parse using Python since it is almost universally available on modern Linux
     # We fallback to bundled versions if python fails or isn't installed.
     if command -v python3 &>/dev/null; then
-        local fetched_version fetched_url_x64 fetched_url_arm64
-        fetched_version=$(echo "$json" | python3 -c "import sys, json; data=json.load(sys.stdin); print(data.get('$APP_MODE', {}).get('version', ''))" 2>/dev/null || true)
-        fetched_url_x64=$(echo "$json" | python3 -c "import sys, json; data=json.load(sys.stdin); print(data.get('$APP_MODE', {}).get('url_x64', ''))" 2>/dev/null || true)
-        fetched_url_arm64=$(echo "$json" | python3 -c "import sys, json; data=json.load(sys.stdin); print(data.get('$APP_MODE', {}).get('url_arm64', ''))" 2>/dev/null || true)
+        local parsed fetched_version fetched_exec_id
+        parsed=$(echo "$json" | python3 -c "import sys, json; data=json.load(sys.stdin); item=data[0] if isinstance(data, list) and data else {}; print(item.get('version', '')); print(item.get('execution_id', ''))" 2>/dev/null || true)
+        fetched_version=$(echo "$parsed" | sed -n '1p')
+        fetched_exec_id=$(echo "$parsed" | sed -n '2p')
 
-        if [[ -n "$fetched_version" && -n "$fetched_url_x64" && -n "$fetched_url_arm64" ]]; then
+        if [[ -n "$fetched_version" && -n "$fetched_exec_id" ]]; then
             if [[ "$APP_MODE" == "ide" ]]; then
                 VERSION_IDE="$fetched_version"
-                DOWNLOAD_URL_IDE_X64="$fetched_url_x64"
-                DOWNLOAD_URL_IDE_ARM64="$fetched_url_arm64"
+                DOWNLOAD_URL_IDE_X64="https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/${fetched_version}-${fetched_exec_id}/linux-x64/Antigravity%20IDE.tar.gz"
+                DOWNLOAD_URL_IDE_ARM64="https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/${fetched_version}-${fetched_exec_id}/linux-arm/Antigravity%20IDE.tar.gz"
                 echo -e "${GREEN}✓ Resolved IDE to v${VERSION_IDE}${NC}"
             else
                 VERSION_AGENT="$fetched_version"
-                DOWNLOAD_URL_AGENT_X64="$fetched_url_x64"
-                DOWNLOAD_URL_AGENT_ARM64="$fetched_url_arm64"
+                DOWNLOAD_URL_AGENT_X64="https://storage.googleapis.com/antigravity-public/antigravity-hub/${fetched_version}-${fetched_exec_id}/linux-x64/Antigravity.tar.gz"
+                DOWNLOAD_URL_AGENT_ARM64="https://storage.googleapis.com/antigravity-public/antigravity-hub/${fetched_version}-${fetched_exec_id}/linux-arm/Antigravity.tar.gz"
                 echo -e "${GREEN}✓ Resolved Agent to v${VERSION_AGENT}${NC}"
             fi
         else
