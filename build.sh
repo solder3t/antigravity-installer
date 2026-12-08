@@ -59,6 +59,73 @@ resolve_latest_version() {
     echo -e "${GREEN}✓ Resolved Agent to v${RESOLVED_VERSION_AGENT}${NC}"
 }
 
+# ── Shared Packaging Helpers ──────────────────────────────────────────────────
+set_mode_metadata() {
+    local mode="$1"
+    if [[ "$mode" == "ide" ]]; then
+        EXT_DIR_TARGET="antigravity-ide-Linux"
+        PKG_NAME="antigravity-ide"
+        TARGET_BIN="antigravity-ide"
+        APP_NAME="Antigravity 2.0 IDE"
+        APP_COMMENT="Experience liftoff (v2.0 Standalone IDE)"
+        WM_CLASS="AntigravityIDE"
+    else
+        EXT_DIR_TARGET="antigravity-Linux"
+        PKG_NAME="antigravity-agent"
+        TARGET_BIN="antigravity"
+        APP_NAME="Antigravity 2.0 Agent"
+        APP_COMMENT="Experience liftoff (v2.0 Agent)"
+        WM_CLASS="Antigravity"
+    fi
+}
+
+write_launcher_wrapper() {
+    local dest_path="$1"
+    local ext_dir_target="$2"
+    local target_bin="$3"
+
+    cat > "$dest_path" <<WRAPPER
+#!/usr/bin/env bash
+EXTRA_ARGS=()
+if [[ "\$XDG_SESSION_TYPE" == "wayland" ]]; then
+    EXTRA_ARGS=(
+        "--ozone-platform-hint=wayland"
+        "--enable-features=WaylandWindowDecorations,CanvasOopRasterization"
+        "--enable-gpu-rasterization"
+        "--enable-zero-copy"
+    )
+fi
+exec /opt/$ext_dir_target/$target_bin "\${EXTRA_ARGS[@]}" "\$@"
+WRAPPER
+    chmod 755 "$dest_path"
+}
+
+write_desktop_entry() {
+    local dest_path="$1"
+    local app_name="$2"
+    local app_comment="$3"
+    local target_bin="$4"
+    local wm_class="$5"
+    local include_generic_name="${6:-false}"
+
+    {
+        echo "[Desktop Entry]"
+        echo "Version=1.0"
+        echo "Type=Application"
+        echo "Name=$app_name"
+        echo "Comment=$app_comment"
+        if [[ "$include_generic_name" == "true" ]]; then
+            echo "GenericName=IDE"
+        fi
+        echo "Exec=/usr/bin/$target_bin --new-window %F"
+        echo "Icon=antigravity"
+        echo "Terminal=false"
+        echo "Categories=Development;IDE;"
+        echo "StartupNotify=true"
+        echo "StartupWMClass=$wm_class"
+    } > "$dest_path"
+}
+
 # ── Build RPM ───────────────────────────────────────────────────────────────
 build_rpm() {
     local mode="$1"
@@ -77,35 +144,8 @@ build_rpm() {
     done
 
     # Generate Desktop file required by RPM
-    if [[ "$mode" == "ide" ]]; then
-        cat << 'EOF' > antigravity-ide.desktop
-[Desktop Entry]
-Version=1.0
-Type=Application
-Name=Antigravity 2.0 IDE
-Comment=Experience liftoff (v2.0 Standalone IDE)
-Exec=/usr/bin/antigravity-ide --new-window %F
-Icon=antigravity
-Terminal=false
-Categories=Development;IDE;
-StartupNotify=true
-StartupWMClass=AntigravityIDE
-EOF
-    else
-        cat << 'EOF' > antigravity-agent.desktop
-[Desktop Entry]
-Version=1.0
-Type=Application
-Name=Antigravity 2.0 Agent
-Comment=Experience liftoff (v2.0 Agent)
-Exec=/usr/bin/antigravity --new-window %F
-Icon=antigravity
-Terminal=false
-Categories=Development;IDE;
-StartupNotify=true
-StartupWMClass=Antigravity
-EOF
-    fi
+    set_mode_metadata "$mode"
+    write_desktop_entry "$PKG_NAME.desktop" "$APP_NAME" "$APP_COMMENT" "$TARGET_BIN" "$WM_CLASS" "false"
 
     # Ensure spec file is aligned with current version and URL
     sed -i "s|^Version:.*|Version:        ${version}|" "$spec_file"
@@ -134,37 +174,18 @@ build_deb() {
     fi
 
     local stage_dir
-    stage_dir=$(mktemp -d -t antigravity-${mode}-deb-XXXXXX)
+    stage_dir=$(mktemp -d -t "antigravity-${mode}-deb-XXXXXX")
     # Cleanup trap handles removing the current staging directory
-    trap 'rm -rf "$stage_dir"' EXIT INT TERM
+    trap 'rm -rf "${stage_dir:-}"' EXIT INT TERM
 
     # Mode specifics
-    local install_dir bin_dir desktop_dir pixmap_dir control_dir pkg_name target_bin app_name app_comment wm_class ext_dir_target
-    if [[ "$mode" == "ide" ]]; then
-        ext_dir_target="antigravity-ide-Linux"
-        install_dir="$stage_dir/opt/$ext_dir_target"
-        bin_dir="$stage_dir/usr/bin"
-        desktop_dir="$stage_dir/usr/share/applications"
-        pixmap_dir="$stage_dir/usr/share/pixmaps"
-        control_dir="$stage_dir/DEBIAN"
-        pkg_name="antigravity-ide"
-        target_bin="antigravity-ide"
-        app_name="Antigravity 2.0 IDE"
-        app_comment="Experience liftoff (v2.0 Standalone IDE)"
-        wm_class="AntigravityIDE"
-    else
-        ext_dir_target="antigravity-Linux"
-        install_dir="$stage_dir/opt/$ext_dir_target"
-        bin_dir="$stage_dir/usr/bin"
-        desktop_dir="$stage_dir/usr/share/applications"
-        pixmap_dir="$stage_dir/usr/share/pixmaps"
-        control_dir="$stage_dir/DEBIAN"
-        pkg_name="antigravity-agent"
-        target_bin="antigravity"
-        app_name="Antigravity 2.0 Agent"
-        app_comment="Experience liftoff (v2.0 Agent)"
-        wm_class="Antigravity"
-    fi
+    set_mode_metadata "$mode"
+    local install_dir bin_dir desktop_dir pixmap_dir control_dir
+    install_dir="$stage_dir/opt/$EXT_DIR_TARGET"
+    bin_dir="$stage_dir/usr/bin"
+    desktop_dir="$stage_dir/usr/share/applications"
+    pixmap_dir="$stage_dir/usr/share/pixmaps"
+    control_dir="$stage_dir/DEBIAN"
 
     mkdir -p "$install_dir" "$bin_dir" "$desktop_dir" "$pixmap_dir" "$control_dir"
 
@@ -174,7 +195,7 @@ build_deb() {
 
     if [[ ! -f "$tarball" ]]; then
         echo "Downloading $mode package..."
-        curl -L --progress-bar -o "$tarball" "$dl_url"
+        curl -fL --progress-bar -o "$tarball" "$dl_url"
     else
         echo "Using existing local package: $tarball"
     fi
@@ -190,57 +211,31 @@ build_deb() {
     fi
 
     echo "Creating launcher wrapper..."
-    cat > "$bin_dir/$target_bin" <<WRAPPER
-#!/usr/bin/env bash
-EXTRA_ARGS=()
-if [[ "\$XDG_SESSION_TYPE" == "wayland" ]]; then
-    EXTRA_ARGS=(
-        "--ozone-platform-hint=wayland"
-        "--enable-features=WaylandWindowDecorations,CanvasOopRasterization"
-        "--enable-gpu-rasterization"
-        "--enable-zero-copy"
-    )
-fi
-exec /opt/$ext_dir_target/$target_bin "\${EXTRA_ARGS[@]}" "\$@"
-WRAPPER
-    chmod 755 "$bin_dir/$target_bin"
+    write_launcher_wrapper "$bin_dir/$TARGET_BIN" "$EXT_DIR_TARGET" "$TARGET_BIN"
 
     echo "Configuring desktop integration..."
-    cat > "$desktop_dir/$pkg_name.desktop" <<DESKTOP
-[Desktop Entry]
-Version=1.0
-Type=Application
-Name=$app_name
-Comment=$app_comment
-GenericName=IDE
-Exec=/usr/bin/$target_bin --new-window %F
-Icon=antigravity
-Terminal=false
-Categories=Development;IDE;
-StartupNotify=true
-StartupWMClass=$wm_class
-DESKTOP
-    chmod 644 "$desktop_dir/$pkg_name.desktop"
+    write_desktop_entry "$desktop_dir/$PKG_NAME.desktop" "$APP_NAME" "$APP_COMMENT" "$TARGET_BIN" "$WM_CLASS" "true"
+    chmod 644 "$desktop_dir/$PKG_NAME.desktop"
 
     echo "Copying icon..."
     cp antigravity.png "$pixmap_dir/antigravity.png"
 
     echo "Writing package control file..."
     cat > "$control_dir/control" <<CONTROL
-Package: $pkg_name
+Package: $PKG_NAME
 Version: ${version}
 Section: devel
 Priority: optional
 Architecture: amd64
 Maintainer: solder3t <solder3t@users.noreply.github.com>
-Description: $app_comment
- Repackaged precompiled upstream binaries for $app_name.
+Description: $APP_COMMENT
+ Repackaged precompiled upstream binaries for $APP_NAME.
 Depends: tar, gzip
 CONTROL
     chmod 644 "$control_dir/control"
 
     echo "Building Debian package for $mode..."
-    local deb_name="${pkg_name}_${version}-1_amd64.deb"
+    local deb_name="${PKG_NAME}_${version}-1_amd64.deb"
     dpkg-deb --build "$stage_dir" "$OUTDIR/$deb_name"
 
     echo -e "${GREEN}✓ Debian package built successfully: $OUTDIR/$deb_name${NC}"
@@ -250,26 +245,113 @@ CONTROL
     rm -rf "$stage_dir"
 }
 
-# ── Main Entrypoint ──────────────────────────────────────────────────────────
-mkdir -p "$OUTDIR"
+# ── Build Arch Linux Package ────────────────────────────────────────────────
+build_arch() {
+    local mode="$1"
+    local version="$2"
+    local dl_url="$3"
 
+    echo -e "\n${BLUE}${BOLD}=== Building Arch Package ($mode) ===${NC}"
+
+    if ! command -v makepkg &>/dev/null; then
+        echo -e "${RED}Error: Required utility 'makepkg' is missing.${NC}" >&2
+        exit 1
+    fi
+
+    if [[ $EUID -eq 0 ]]; then
+        echo -e "${RED}Error: 'makepkg' cannot run as root. Run './build.sh arch' as a non-root user.${NC}" >&2
+        exit 1
+    fi
+
+    set_mode_metadata "$mode"
+
+    local stage_dir
+    stage_dir=$(mktemp -d -t "antigravity-${mode}-arch-XXXXXX")
+    trap 'rm -rf "${stage_dir:-}"' EXIT INT TERM
+
+    local tarball
+    tarball=$(basename "${dl_url%%\?*}")
+
+    if [[ -f "$tarball" ]]; then
+        echo "Using existing local package: $tarball"
+        cp "$tarball" "$stage_dir/$tarball"
+    else
+        echo "Downloading $mode package..."
+        curl -fL --progress-bar -o "$stage_dir/$tarball" "$dl_url"
+    fi
+
+    write_launcher_wrapper "$stage_dir/$TARGET_BIN" "$EXT_DIR_TARGET" "$TARGET_BIN"
+    write_desktop_entry "$stage_dir/$PKG_NAME.desktop" "$APP_NAME" "$APP_COMMENT" "$TARGET_BIN" "$WM_CLASS" "true"
+    cp antigravity.png "$stage_dir/antigravity.png"
+
+    local pkgver="${version//-/_}"
+    cat > "$stage_dir/PKGBUILD" <<PKGBUILD
+pkgname=${PKG_NAME}
+pkgver=${pkgver}
+pkgrel=1
+pkgdesc="${APP_COMMENT}"
+arch=('x86_64')
+url="https://google.com"
+license=('LicenseRef-Proprietary')
+depends=('ttf-liberation' 'libx11' 'libxext' 'libxrender' 'libxtst' 'libxi' 'freetype2' 'fontconfig' 'bash')
+makedepends=('tar' 'gzip')
+options=('!strip' '!debug')
+PKGEXT='.pkg.tar.zst'
+source=("${tarball}" "${TARGET_BIN}" "${PKG_NAME}.desktop" "antigravity.png")
+noextract=("${tarball}")
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
+
+package() {
+    mkdir -p "\$pkgdir/opt" "\$pkgdir/usr/bin" "\$pkgdir/usr/share/applications" "\$pkgdir/usr/share/pixmaps"
+    mkdir -p "\$srcdir/extracted"
+    tar -xzf "\$srcdir/${tarball}" -C "\$srcdir/extracted"
+
+    local ext_dir
+    ext_dir=\$(find "\$srcdir/extracted" -maxdepth 1 -mindepth 1 -type d | head -n 1)
+    if [[ -n "\$ext_dir" ]]; then
+        mv "\$ext_dir" "\$pkgdir/opt/${EXT_DIR_TARGET}"
+    fi
+
+    install -m 755 "\$srcdir/${TARGET_BIN}" "\$pkgdir/usr/bin/${TARGET_BIN}"
+    install -m 644 "\$srcdir/${PKG_NAME}.desktop" "\$pkgdir/usr/share/applications/${PKG_NAME}.desktop"
+    install -m 644 "\$srcdir/antigravity.png" "\$pkgdir/usr/share/pixmaps/antigravity.png"
+}
+PKGBUILD
+
+    echo "Building Arch Linux package for $mode..."
+    (
+        cd "$stage_dir"
+        PKGDEST="$OUTDIR" makepkg -f --noconfirm
+    )
+
+    echo -e "${GREEN}✓ Arch package built successfully in ${OUTDIR}${NC}"
+
+    trap - EXIT INT TERM
+    rm -rf "$stage_dir"
+}
+
+# ── Main Entrypoint ──────────────────────────────────────────────────────────
 # Parse package format target
 TARGET=""
 if [[ $# -gt 0 ]]; then
     case "$1" in
         rpm)    TARGET="rpm" ;;
         deb)    TARGET="deb" ;;
+        arch)   TARGET="arch" ;;
         all)    TARGET="all" ;;
         -h|--help)
-            echo "Usage: $(basename "$0") [rpm | deb | all]"
+            echo "Usage: $(basename "$0") [rpm | deb | arch | all]"
             exit 0
             ;;
         *)
-            echo -e "${RED}Error: Unknown target '$1'. Choose 'rpm', 'deb', or 'all'.${NC}" >&2
+            echo -e "${RED}Error: Unknown target '$1'. Choose 'rpm', 'deb', 'arch', or 'all'.${NC}" >&2
             exit 1
             ;;
     esac
 fi
+
+mkdir -p "$OUTDIR"
+OUTDIR="$(cd "$OUTDIR" && pwd)"
 
 # Auto-detect target format based on packaging tools if not specified
 if [[ -z "$TARGET" ]]; then
@@ -277,9 +359,13 @@ if [[ -z "$TARGET" ]]; then
         TARGET="rpm"
     elif command -v dpkg-deb &>/dev/null; then
         TARGET="deb"
+    elif command -v makepkg &>/dev/null; then
+        TARGET="arch"
     else
         if command -v dnf &>/dev/null; then
             TARGET="rpm"
+        elif command -v pacman &>/dev/null; then
+            TARGET="arch"
         else
             TARGET="deb"
         fi
@@ -297,4 +383,9 @@ fi
 if [[ "$TARGET" == "deb" || "$TARGET" == "all" ]]; then
     build_deb "ide" "$RESOLVED_VERSION_IDE" "$RESOLVED_URL_IDE_X64"
     build_deb "agent" "$RESOLVED_VERSION_AGENT" "$RESOLVED_URL_AGENT_X64"
+fi
+
+if [[ "$TARGET" == "arch" || "$TARGET" == "all" ]]; then
+    build_arch "ide" "$RESOLVED_VERSION_IDE" "$RESOLVED_URL_IDE_X64"
+    build_arch "agent" "$RESOLVED_VERSION_AGENT" "$RESOLVED_URL_AGENT_X64"
 fi
