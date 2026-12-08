@@ -46,7 +46,7 @@ tar -xzf %{SOURCE0}
 mkdir -p %{buildroot}/opt
 # Find the extracted directory name and move it
 EXTRACTED_DIR=$(find . -maxdepth 1 -mindepth 1 -type d | head -n 1)
-mv $EXTRACTED_DIR %{buildroot}/opt/antigravity-ide-Linux
+mv "$EXTRACTED_DIR" %{buildroot}/opt/antigravity-ide-Linux
 
 # Wrapper script
 mkdir -p %{buildroot}%{_bindir}
