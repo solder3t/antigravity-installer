@@ -84,6 +84,7 @@ set_mode_metadata() {
         APP_NAME="Antigravity 2.0 IDE"
         APP_COMMENT="Experience liftoff (v2.0 Standalone IDE)"
         WM_CLASS="AntigravityIDE"
+        ICON_NAME="antigravity-ide"
     else
         EXT_DIR_TARGET="antigravity-Linux"
         PKG_NAME="antigravity-agent"
@@ -91,6 +92,7 @@ set_mode_metadata() {
         APP_NAME="Antigravity 2.0 Agent"
         APP_COMMENT="Experience liftoff (v2.0 Agent)"
         WM_CLASS="Antigravity"
+        ICON_NAME="antigravity"
     fi
 }
 
@@ -122,6 +124,7 @@ write_desktop_entry() {
     local target_bin="$4"
     local wm_class="$5"
     local include_generic_name="${6:-false}"
+    local icon_name="${7:-antigravity}"
 
     {
         echo "[Desktop Entry]"
@@ -133,7 +136,7 @@ write_desktop_entry() {
             echo "GenericName=IDE"
         fi
         echo "Exec=/usr/bin/$target_bin --new-window %F"
-        echo "Icon=antigravity"
+        echo "Icon=$icon_name"
         echo "Terminal=false"
         echo "Categories=Development;IDE;"
         echo "StartupNotify=true"
@@ -160,7 +163,7 @@ build_rpm() {
 
     # Generate Desktop file required by RPM
     set_mode_metadata "$mode"
-    write_desktop_entry "$PKG_NAME.desktop" "$APP_NAME" "$APP_COMMENT" "$TARGET_BIN" "$WM_CLASS" "false"
+    write_desktop_entry "$PKG_NAME.desktop" "$APP_NAME" "$APP_COMMENT" "$TARGET_BIN" "$WM_CLASS" "false" "$ICON_NAME"
 
     # Ensure spec file is aligned with current version and URL
     sed -i "s|^Version:.*|Version:        ${version}|" "$spec_file"
@@ -229,11 +232,11 @@ build_deb() {
     write_launcher_wrapper "$bin_dir/$TARGET_BIN" "$EXT_DIR_TARGET" "$TARGET_BIN"
 
     echo "Configuring desktop integration..."
-    write_desktop_entry "$desktop_dir/$PKG_NAME.desktop" "$APP_NAME" "$APP_COMMENT" "$TARGET_BIN" "$WM_CLASS" "true"
+    write_desktop_entry "$desktop_dir/$PKG_NAME.desktop" "$APP_NAME" "$APP_COMMENT" "$TARGET_BIN" "$WM_CLASS" "true" "$ICON_NAME"
     chmod 644 "$desktop_dir/$PKG_NAME.desktop"
 
     echo "Copying icon..."
-    cp antigravity.png "$pixmap_dir/antigravity.png"
+    cp antigravity.png "$pixmap_dir/${ICON_NAME}.png"
 
     echo "Writing package control file..."
     cat > "$control_dir/control" <<CONTROL
@@ -296,7 +299,7 @@ build_arch() {
     fi
 
     write_launcher_wrapper "$stage_dir/$TARGET_BIN" "$EXT_DIR_TARGET" "$TARGET_BIN"
-    write_desktop_entry "$stage_dir/$PKG_NAME.desktop" "$APP_NAME" "$APP_COMMENT" "$TARGET_BIN" "$WM_CLASS" "true"
+    write_desktop_entry "$stage_dir/$PKG_NAME.desktop" "$APP_NAME" "$APP_COMMENT" "$TARGET_BIN" "$WM_CLASS" "true" "$ICON_NAME"
     cp antigravity.png "$stage_dir/antigravity.png"
 
     local pkgver="${version//-/_}"
@@ -329,7 +332,7 @@ package() {
 
     install -m 755 "\$srcdir/${TARGET_BIN}" "\$pkgdir/usr/bin/${TARGET_BIN}"
     install -m 644 "\$srcdir/${PKG_NAME}.desktop" "\$pkgdir/usr/share/applications/${PKG_NAME}.desktop"
-    install -m 644 "\$srcdir/antigravity.png" "\$pkgdir/usr/share/pixmaps/antigravity.png"
+    install -m 644 "\$srcdir/antigravity.png" "\$pkgdir/usr/share/pixmaps/${ICON_NAME}.png"
 }
 PKGBUILD
 

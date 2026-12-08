@@ -72,7 +72,7 @@ install -m 644 %{SOURCE1} %{buildroot}%{_datadir}/applications/antigravity-ide.d
 
 # Icons
 mkdir -p %{buildroot}%{_datadir}/pixmaps
-install -m 644 %{SOURCE2} %{buildroot}%{_datadir}/pixmaps/antigravity.png
+install -m 644 %{SOURCE2} %{buildroot}%{_datadir}/pixmaps/antigravity-ide.png
 
 %post
 /usr/bin/update-desktop-database &>/dev/null || :
@@ -84,7 +84,7 @@ install -m 644 %{SOURCE2} %{buildroot}%{_datadir}/pixmaps/antigravity.png
 /opt/antigravity-ide-Linux/
 %{_bindir}/antigravity-ide
 %{_datadir}/applications/antigravity-ide.desktop
-%{_datadir}/pixmaps/antigravity.png
+%{_datadir}/pixmaps/antigravity-ide.png
 
 %changelog
 * Tue Aug 11 2026 Maintainer <maintainer@example.com>
