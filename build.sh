@@ -336,7 +336,7 @@ PKGBUILD
     echo "Building Arch Linux package for $mode..."
     (
         cd "$stage_dir"
-        PKGDEST="$OUTDIR" makepkg -f --noconfirm
+        PKGDEST="$OUTDIR" makepkg -fd --noconfirm
     )
 
     echo -e "${GREEN}✓ Arch package built successfully in ${OUTDIR}${NC}"
