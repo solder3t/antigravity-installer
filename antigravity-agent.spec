@@ -62,7 +62,11 @@ if [[ "$XDG_SESSION_TYPE" == "wayland" ]]; then
         "--enable-zero-copy"
     )
 fi
-exec /opt/antigravity-Linux/antigravity "${EXTRA_ARGS[@]}" "$@"
+APP_BIN="/opt/antigravity-Linux/antigravity"
+if [[ ! -x "$APP_BIN" && -x "/opt/antigravity-Linux/antigravity-app" ]]; then
+    APP_BIN="/opt/antigravity-Linux/antigravity-app"
+fi
+exec "$APP_BIN" "${EXTRA_ARGS[@]}" "$@"
 EOF
 chmod +x %{buildroot}%{_bindir}/antigravity
 

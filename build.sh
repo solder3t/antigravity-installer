@@ -112,7 +112,11 @@ if [[ "\$XDG_SESSION_TYPE" == "wayland" ]]; then
         "--enable-zero-copy"
     )
 fi
-exec /opt/$ext_dir_target/$target_bin "\${EXTRA_ARGS[@]}" "\$@"
+APP_BIN="/opt/$ext_dir_target/$target_bin"
+if [[ ! -x "\$APP_BIN" && -x "/opt/$ext_dir_target/${target_bin}-app" ]]; then
+    APP_BIN="/opt/$ext_dir_target/${target_bin}-app"
+fi
+exec "\$APP_BIN" "\${EXTRA_ARGS[@]}" "\$@"
 WRAPPER
     chmod 755 "$dest_path"
 }
