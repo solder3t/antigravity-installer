@@ -814,11 +814,16 @@ escalate_cmd mv "$EXTRACT_TEMP/$EXTRACTED_DIR_NAME" "$TARGET_APP_DIR"
 echo "$APP_VERSION" | escalate_cmd tee "$TARGET_APP_DIR/version.txt" > /dev/null
 
 # Verify execution capability using dynamic binary name
-if [[ ! -f "$TARGET_APP_DIR/$BINARY_NAME" ]]; then
-    echo -e "${RED}Error: Extraction completed but executable was not found at $TARGET_APP_DIR/$BINARY_NAME${NC}" >&2
-    exit 1
+EXEC_BINARY_NAME="$BINARY_NAME"
+if [[ ! -f "$TARGET_APP_DIR/$EXEC_BINARY_NAME" ]]; then
+    if [[ -f "$TARGET_APP_DIR/${BINARY_NAME}-app" ]]; then
+        EXEC_BINARY_NAME="${BINARY_NAME}-app"
+    else
+        echo -e "${RED}Error: Extraction completed but executable was not found at $TARGET_APP_DIR/$BINARY_NAME${NC}" >&2
+        exit 1
+    fi
 fi
-escalate_cmd chmod +x "$TARGET_APP_DIR/$BINARY_NAME"
+escalate_cmd chmod +x "$TARGET_APP_DIR/$EXEC_BINARY_NAME"
 
 # Commit Phase: Successful install, mark flag and clean up backup
 INSTALL_SUCCESSFUL=true
@@ -850,7 +855,7 @@ fi
 exec "__TARGET_APP_DIR__/__BINARY_NAME__" "${EXTRA_ARGS[@]}" "$@"
 WRAPPER
 sed -i "s|__TARGET_APP_DIR__|${TARGET_APP_DIR}|g" "$WRAPPER_SCRIPT"
-sed -i "s|__BINARY_NAME__|${BINARY_NAME}|g" "$WRAPPER_SCRIPT"
+sed -i "s|__BINARY_NAME__|${EXEC_BINARY_NAME}|g" "$WRAPPER_SCRIPT"
 chmod +x "$WRAPPER_SCRIPT"
 
 escalate_cmd rm -f "$TARGET_BIN_PATH"
