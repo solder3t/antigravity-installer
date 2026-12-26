@@ -337,6 +337,9 @@ for asset in data.get('assets', []):
             fi
             echo -e "${YELLOW}Cleaning up unmanaged tarball installation...${NC}"
             sudo rm -rf "$target_app_dir" "/usr/local/bin/$binary_name" "/usr/share/applications/${binary_name}.desktop"
+            if [[ "$APP_MODE" == "agent" ]]; then
+                sudo rm -f "/usr/share/applications/antigravity-app.desktop"
+            fi
             if [[ -f "/usr/share/pixmaps/${icon_name}.png" ]] && ! is_path_owned_by_pkg "/usr/share/pixmaps/${icon_name}.png"; then
                 sudo rm -f "/usr/share/pixmaps/${icon_name}.png"
             fi
@@ -919,6 +922,12 @@ else
 fi
 # Clean up older, duplicate desktop launchers to prevent duplicate launcher shortcuts
 escalate_cmd rm -f "$DESKTOP_ENTRY_DIR/${APP_NAME_SHORT}-2.desktop"
+if [[ "$EXEC_BINARY_NAME" != "$APP_NAME_SHORT" ]]; then
+    if [[ -f "$DESKTOP_ENTRY_PATH" ]] && ! grep -q "/usr/share/antigravity" "$DESKTOP_ENTRY_PATH" 2>/dev/null; then
+        escalate_cmd rm -f "$DESKTOP_ENTRY_PATH"
+    fi
+    DESKTOP_ENTRY_PATH="${DESKTOP_ENTRY_DIR}/${EXEC_BINARY_NAME}.desktop"
+fi
 
 # ── Desktop Entry ────────────────────────────────────────────────────────────
 # We use a template based on android-studio-installer for consistency

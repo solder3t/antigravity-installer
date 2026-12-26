@@ -138,6 +138,7 @@ if [ "$INSTALL_SCOPE" != "user" ]; then
         safe_remove "/opt/Antigravity-x64" "true"
         safe_remove "/usr/local/bin/antigravity" "true"
         safe_remove "$SYSTEM_DESKTOP_DIR/antigravity.desktop" "true"
+        safe_remove "$SYSTEM_DESKTOP_DIR/antigravity-app.desktop" "true"
         safe_remove "$SYSTEM_DESKTOP_DIR/antigravity-legacy.desktop" "true"
         safe_remove "$SYSTEM_DESKTOP_DIR/antigravity-2.desktop" "true"
         safe_remove "$SYSTEM_DESKTOP_DIR/antigravity-url-handler.desktop" "true"
@@ -166,6 +167,7 @@ if [ "$REMOVE_AGENT" = "true" ]; then
     safe_remove "$HOME/.local/share/Antigravity-x64" "false"
     safe_remove "$HOME/.local/bin/antigravity" "false"
     safe_remove "$USER_DESKTOP_DIR/antigravity.desktop" "false"
+    safe_remove "$USER_DESKTOP_DIR/antigravity-app.desktop" "false"
     safe_remove "$USER_DESKTOP_DIR/antigravity-legacy.desktop" "false"
     safe_remove "$USER_DESKTOP_DIR/antigravity-2.desktop" "false"
 fi
