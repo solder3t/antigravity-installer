@@ -81,6 +81,7 @@ set_mode_metadata() {
         EXT_DIR_TARGET="antigravity-ide-Linux"
         PKG_NAME="antigravity-ide"
         TARGET_BIN="antigravity-ide"
+        DESKTOP_ID="antigravity-ide"
         APP_NAME="Antigravity 2.0 IDE"
         APP_COMMENT="Experience liftoff (v2.0 Standalone IDE)"
         WM_CLASS="AntigravityIDE"
@@ -89,6 +90,7 @@ set_mode_metadata() {
         EXT_DIR_TARGET="antigravity-Linux"
         PKG_NAME="antigravity-agent"
         TARGET_BIN="antigravity"
+        DESKTOP_ID="antigravity-app"
         APP_NAME="Antigravity 2.0 Agent"
         APP_COMMENT="Experience liftoff (v2.0 Agent)"
         WM_CLASS="Antigravity"
@@ -236,8 +238,8 @@ build_deb() {
     write_launcher_wrapper "$bin_dir/$TARGET_BIN" "$EXT_DIR_TARGET" "$TARGET_BIN"
 
     echo "Configuring desktop integration..."
-    write_desktop_entry "$desktop_dir/$PKG_NAME.desktop" "$APP_NAME" "$APP_COMMENT" "$TARGET_BIN" "$WM_CLASS" "true" "$ICON_NAME"
-    chmod 644 "$desktop_dir/$PKG_NAME.desktop"
+    write_desktop_entry "$desktop_dir/$DESKTOP_ID.desktop" "$APP_NAME" "$APP_COMMENT" "$TARGET_BIN" "$WM_CLASS" "true" "$ICON_NAME"
+    chmod 644 "$desktop_dir/$DESKTOP_ID.desktop"
 
     echo "Copying icon..."
     cp antigravity.png "$pixmap_dir/${ICON_NAME}.png"
@@ -303,7 +305,7 @@ build_arch() {
     fi
 
     write_launcher_wrapper "$stage_dir/$TARGET_BIN" "$EXT_DIR_TARGET" "$TARGET_BIN"
-    write_desktop_entry "$stage_dir/$PKG_NAME.desktop" "$APP_NAME" "$APP_COMMENT" "$TARGET_BIN" "$WM_CLASS" "true" "$ICON_NAME"
+    write_desktop_entry "$stage_dir/$DESKTOP_ID.desktop" "$APP_NAME" "$APP_COMMENT" "$TARGET_BIN" "$WM_CLASS" "true" "$ICON_NAME"
     cp antigravity.png "$stage_dir/antigravity.png"
 
     local pkgver="${version//-/_}"
@@ -319,7 +321,7 @@ depends=('ttf-liberation' 'libx11' 'libxext' 'libxrender' 'libxtst' 'libxi' 'fre
 makedepends=('tar' 'gzip')
 options=('!strip' '!debug')
 PKGEXT='.pkg.tar.zst'
-source=("${tarball}" "${TARGET_BIN}" "${PKG_NAME}.desktop" "antigravity.png")
+source=("${tarball}" "${TARGET_BIN}" "${DESKTOP_ID}.desktop" "antigravity.png")
 noextract=("${tarball}")
 sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
 
@@ -335,7 +337,7 @@ package() {
     fi
 
     install -m 755 "\$srcdir/${TARGET_BIN}" "\$pkgdir/usr/bin/${TARGET_BIN}"
-    install -m 644 "\$srcdir/${PKG_NAME}.desktop" "\$pkgdir/usr/share/applications/${PKG_NAME}.desktop"
+    install -m 644 "\$srcdir/${DESKTOP_ID}.desktop" "\$pkgdir/usr/share/applications/${DESKTOP_ID}.desktop"
     install -m 644 "\$srcdir/antigravity.png" "\$pkgdir/usr/share/pixmaps/${ICON_NAME}.png"
 }
 PKGBUILD

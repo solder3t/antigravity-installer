@@ -72,7 +72,7 @@ chmod +x %{buildroot}%{_bindir}/antigravity
 
 # Install desktop entry
 mkdir -p %{buildroot}%{_datadir}/applications
-install -m 644 %{SOURCE1} %{buildroot}%{_datadir}/applications/antigravity.desktop
+install -m 644 %{SOURCE1} %{buildroot}%{_datadir}/applications/antigravity-app.desktop
 
 # Icons
 mkdir -p %{buildroot}%{_datadir}/pixmaps
@@ -87,7 +87,7 @@ install -m 644 %{SOURCE2} %{buildroot}%{_datadir}/pixmaps/antigravity.png
 %files
 /opt/antigravity-Linux/
 %{_bindir}/antigravity
-%{_datadir}/applications/antigravity.desktop
+%{_datadir}/applications/antigravity-app.desktop
 %{_datadir}/pixmaps/antigravity.png
 
 %changelog
